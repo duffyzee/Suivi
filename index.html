@@ -12,7 +12,7 @@
 <script>
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
-</script><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+</script><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body class="verrouille">
 <script>/* pdf.js 4.10.38 - Mozilla Foundation - Apache License 2.0 - https://mozilla.github.io/pdf.js/ */
 (()=>{"use strict";
 /**
@@ -139,6 +139,18 @@ p.aide, .aide { color: var(--ink-2); font-size: 13px; }
 .btn.prim:hover { filter: brightness(1.1); }
 .btn.danger { color: var(--critical-ink); }
 .btn.petit { padding: 3px 8px; font-size: 12px; }
+/* Code d'accès */
+body.verrouille header.top, body.verrouille main { visibility: hidden; }
+.verrou { position: fixed; inset: 0; z-index: 90; background: var(--page); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.verrou .boite { width: 100%; max-width: 360px; text-align: center; }
+.verrou .cadenas { font-size: 40px; line-height: 1; margin-bottom: 8px; }
+.verrou h2 { margin: 0 0 6px; font-size: 20px; }
+.verrou p { color: var(--ink-2); margin: 0 0 14px; font-size: 13px; }
+.verrou input { width: 100%; font-size: 20px; text-align: center; letter-spacing: 4px; padding: 10px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.verrou input::placeholder { letter-spacing: normal; font-size: 16px; }
+.verrou .btn.prim { width: 100%; padding: 11px; font-size: 15px; }
+.verrou .err { color: var(--critical-ink); min-height: 20px; font-size: 13px; margin: 8px 0 0; }
+.verrou .lien { background: none; border: 0; color: var(--muted); text-decoration: underline; cursor: pointer; margin-top: 18px; font-size: 12px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .depot { border: 2px dashed var(--axis); border-radius: 10px; padding: 18px; text-align: center; color: var(--ink-2); }
 .depot.survol { border-color: var(--accent); background: var(--accent-soft); }
@@ -217,6 +229,7 @@ details.params summary { cursor: pointer; color: var(--ink-2); margin: 14px 0 6p
     <h1>Gestion de compte</h1>
     <span class="sub">Tout reste dans ce navigateur : aucun fichier n'est envoyé.</span>
     <span class="sp"></span>
+    <button class="btn petit" id="btnVerrou" title="Verrouiller l'app">🔒 Verrouiller</button>
     <button class="btn petit" id="btnTheme" title="Changer le thème">◐ Thème</button>
   </div>
   <nav class="onglets" id="nav"></nav>
@@ -327,8 +340,8 @@ function etatVide() {
     banques: BANQUES_DEFAUT.map(([nom, mots]) => ({ nom, mots })),
     impots: {}, ignores: {} };
 }
-function charger() {
-  try { const t = localStorage.getItem(CLE_STOCKAGE); if (t) { const d = JSON.parse(t); if (!Array.isArray(d.majs)) d.majs = []; S = Object.assign(etatVide(), d); mettreAJourRegles(); return; } } catch (e) {}
+function charger(t) {
+  try { if (t) { const d = JSON.parse(t); if (!Array.isArray(d.majs)) d.majs = []; S = Object.assign(etatVide(), d); mettreAJourRegles(); return; } } catch (e) {}
   S = etatVide();
 }
 // Données déjà enregistrées (ou sauvegarde restaurée) : ajoute une seule fois les nouvelles règles
@@ -340,7 +353,20 @@ function mettreAJourRegles() {
   for (const [mot, cat] of REGLES_PERSO) if (!S.regles.some(r => norm(r.mot) === norm(mot))) S.regles.push({ mot, cat });
   S.majs.push("perso1");
 }
-function enregistrer() { try { localStorage.setItem(CLE_STOCKAGE, JSON.stringify(S)); } catch (e) { notifier("Enregistrement impossible dans ce navigateur : pense à « Sauvegarder » dans l'Accueil."); } }
+// Les données sont chiffrées (AES-GCM) avec une clé tirée du code d'accès ; l'écriture se fait en arrière-plan.
+function enregistrer() {
+  if (!CODE.cle) return;
+  CODE.encore = true;
+  if (CODE.ecriture) return;
+  CODE.ecriture = (async () => {
+    while (CODE.encore) {
+      CODE.encore = false;
+      try { localStorage.setItem(CLE_CHIFFRE, await chiffrer(JSON.stringify(S))); }
+      catch (e) { notifier("Enregistrement impossible dans ce navigateur : pense à « Sauvegarder » dans l'Accueil."); }
+    }
+    CODE.ecriture = null;
+  })();
+}
 
 /* =========================== Lecture PDF =========================== */
 // Lignes de chaque page : éléments de texte regroupés par hauteur, puis
@@ -983,6 +1009,7 @@ function vAccueil() {
       <button class="btn" data-act="actualiser">↻ Actualiser tout</button>
       <button class="btn" data-act="sauver">⤓ Sauvegarder (fichier .json)</button>
       <button class="btn" data-act="restaurer">⤒ Restaurer une sauvegarde…</button>
+      <button class="btn" data-act="code">🔒 Changer le code…</button>
       <button class="btn danger" data-act="reinit">↺ Réinitialiser…</button></div>
     <p class="aide">Tes données sont gardées dans ce navigateur, sur cet ordinateur. « Actualiser tout » reclasse les opérations avec les règles, repère les virements entre tes comptes, remet l'onglet Impôts à jour et recalcule les alertes (c'est aussi fait automatiquement à chaque import). Sauvegarde de temps en temps : vider les données du navigateur effacerait tout.</p></div>`;
   $("#v-accueil").innerHTML = h;
@@ -1265,6 +1292,7 @@ document.addEventListener("click", async e => {
     case "restaurer": return restaurer();
     case "actualiser": majEtRendu(); return notifier("Tout le fichier est à jour.");
     case "sauver": return sauvegarder();
+    case "code": return changerCode();
     case "reinit": {
       const rep = await demander("Réinitialiser ?", "Seront vidés : opérations et relevés bancaires, fiches de paie et avis d'imposition, saisies de l'onglet Impôts et alertes ignorées. Les règles, catégories et banques sont gardées ; tes PDF ne sont pas touchés, tu pourras les réimporter.",
         [["Vider en gardant mes comptes", "garder", "danger"], ["Tout vider, comptes compris", "tout", "danger"]]);
@@ -1362,11 +1390,131 @@ $("#btnTheme").onclick = () => {
   r.dataset.theme = sombre ? "light" : "dark"; try { localStorage.setItem("gc.theme", r.dataset.theme); } catch (e) {}
 };
 
+/* =========================== Code d'accès =========================== */
+const CLE_CHIFFRE = "gestionDeCompte.chiffre.v1", CLE_ESSAIS = "gestionDeCompte.essais";
+const ITERATIONS = 600000, CODE_MIN = 6, VERROU_APRES_MS = 5 * 60 * 1000;
+const CODE = { cle: null, sel: null, ecriture: null, encore: false };
+function versB64(buf) { const u = new Uint8Array(buf); let t = ""; for (let i = 0; i < u.length; i += 0x8000) t += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(t); }
+function deB64(t) { const b = atob(t), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+async function deriverCle(code, sel, iter) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(code.normalize("NFC")), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", salt: sel, iterations: iter, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+async function chiffrer(texte) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const c = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, CODE.cle, new TextEncoder().encode(texte));
+  return JSON.stringify({ v: 1, iter: ITERATIONS, sel: versB64(CODE.sel), iv: versB64(iv), d: versB64(c) });
+}
+// Renvoie le texte déchiffré, ou lève une erreur si le code est faux.
+async function ouvrirAvecCode(code, enreg) {
+  const p = JSON.parse(enreg), sel = deB64(p.sel);
+  const cle = await deriverCle(code, sel, p.iter);
+  const t = await crypto.subtle.decrypt({ name: "AES-GCM", iv: deB64(p.iv) }, cle, deB64(p.d));
+  return { texte: new TextDecoder().decode(t), cle, sel };
+}
+async function nouvelleCle(code) { CODE.sel = crypto.getRandomValues(new Uint8Array(16)); CODE.cle = await deriverCle(code, CODE.sel, ITERATIONS); }
+function lireStockage(cle) { try { return localStorage.getItem(cle); } catch (e) { return null; } }
+function ecranVerrou(html) {
+  let v = $("#verrou"); if (!v) { v = document.createElement("div"); v.id = "verrou"; v.className = "verrou"; document.body.appendChild(v); }
+  v.innerHTML = `<form class="boite" autocomplete="off">${html}</form>`;
+  const champ = v.querySelector("input"); if (champ) setTimeout(() => champ.focus(), 50);
+  return v.querySelector("form");
+}
+const champCode = (id, ph) => `<input id="${id}" type="password" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${ph}" aria-label="${ph}">`;
+const attendre = ms => new Promise(r => setTimeout(r, ms));
+// Premier lancement : choisir un code (les données déjà présentes en clair sont chiffrées puis effacées).
+function creerCode() {
+  return new Promise(res => {
+    const f = ecranVerrou(`<div class="cadenas">🔒</div><h2>Choisis un code d'accès</h2>
+      <p>Au moins ${CODE_MIN} chiffres (ou lettres). Il protège et chiffre tes données sur cet appareil.<br><b>Si tu l'oublies, tes données ne pourront pas être récupérées</b> : garde une sauvegarde .json à l'abri.</p>
+      ${champCode("c1", "Nouveau code")}${champCode("c2", "Confirme le code")}
+      <button class="btn prim" type="submit">Valider</button><div class="err" id="err"></div>`);
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const a = $("#c1").value, b = $("#c2").value;
+      if (a.length < CODE_MIN) return $("#err").textContent = `Le code doit faire au moins ${CODE_MIN} caractères.`;
+      if (a !== b) return $("#err").textContent = "Les deux codes ne sont pas identiques.";
+      $("#err").textContent = "Chiffrement…"; f.querySelector("button").disabled = true;
+      await nouvelleCle(a);
+      res();
+    };
+  });
+}
+function demanderCode(enreg) {
+  return new Promise(res => {
+    const f = ecranVerrou(`<div class="cadenas">🔒</div><h2>Gestion de compte</h2><p>Entre ton code d'accès.</p>
+      ${champCode("c1", "Code d'accès")}<button class="btn prim" type="submit">Déverrouiller</button><div class="err" id="err"></div>
+      <button class="lien" type="button" id="oubli">Code oublié ? Tout effacer</button>`);
+    $("#oubli").onclick = () => {
+      if (!confirm("Effacer toutes les données de l'app sur cet appareil ? Tu pourras ensuite choisir un nouveau code et restaurer une sauvegarde .json.")) return;
+      if (!confirm("Dernière confirmation : tout effacer ?")) return;
+      try { localStorage.removeItem(CLE_CHIFFRE); localStorage.removeItem(CLE_STOCKAGE); localStorage.removeItem(CLE_ESSAIS); } catch (e) {}
+      location.reload();
+    };
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const btn = f.querySelector("button[type=submit]"), err = $("#err"), code = $("#c1").value;
+      if (!code) return;
+      btn.disabled = true; err.textContent = "Vérification…";
+      try {
+        const r = await ouvrirAvecCode(code, enreg);
+        try { localStorage.removeItem(CLE_ESSAIS); } catch (e2) {}
+        CODE.cle = r.cle; CODE.sel = r.sel; res(r.texte);
+      } catch (e1) {
+        // Attente croissante après chaque erreur (1 s, 2 s, 4 s… jusqu'à 60 s).
+        let n = 0; try { n = +(localStorage.getItem(CLE_ESSAIS) || 0) + 1; localStorage.setItem(CLE_ESSAIS, n); } catch (e2) {}
+        const ms = Math.min(60000, 1000 * 2 ** Math.max(0, n - 1));
+        $("#c1").value = "";
+        for (let t = ms; t > 0; t -= 1000) { err.textContent = `Code incorrect. Réessaie dans ${Math.ceil(t / 1000)} s.`; await attendre(Math.min(1000, t)); }
+        err.textContent = "Code incorrect."; btn.disabled = false; $("#c1").focus();
+      }
+    };
+  });
+}
+async function demarrer() {
+  if (!(window.crypto && crypto.subtle)) { ecranVerrou(`<h2>Navigateur non compatible</h2><p>Le chiffrement n'est pas disponible ici. Ouvre l'app en https dans un navigateur récent.</p>`); return; }
+  const enreg = lireStockage(CLE_CHIFFRE);
+  let texte;
+  if (enreg) texte = await demanderCode(enreg);
+  else { texte = lireStockage(CLE_STOCKAGE); await creerCode(); }
+  charger(texte);
+  recalculer(); rendreTout();
+  if (!enreg) { enregistrer(); await CODE.ecriture; try { localStorage.removeItem(CLE_STOCKAGE); } catch (e) {} }
+  $("#verrou").remove(); document.body.classList.remove("verrouille");
+}
+async function verrouiller() { await CODE.ecriture; CODE.cle = null; location.reload(); }
+async function changerCode() {
+  const f = fenetre(`<h3>Changer le code d'accès</h3><p>Au moins ${CODE_MIN} caractères. Garde une sauvegarde .json : un code oublié ne se récupère pas.</p>
+    <form id="fCode" autocomplete="off" class="verrou-dlg">${champCode("k0", "Code actuel")}${champCode("k1", "Nouveau code")}${champCode("k2", "Confirme le nouveau code")}
+    <div class="err" id="kErr" style="color:var(--critical-ink);min-height:18px;font-size:13px"></div>
+    <div class="actions dlg-act"><button class="btn prim" type="submit">Changer</button><button class="btn" type="button" id="kX">Annuler</button></div></form>`);
+  f.querySelectorAll("input").forEach(i => Object.assign(i.style, { width: "100%", margin: "4px 0", padding: "8px", border: "1px solid var(--line)", borderRadius: "8px", background: "var(--surface-2)" }));
+  $("#kX").onclick = () => f.remove();
+  $("#fCode").onsubmit = async e => {
+    e.preventDefault();
+    const err = $("#kErr"), a = $("#k1").value;
+    if (a.length < CODE_MIN) return err.textContent = `Le nouveau code doit faire au moins ${CODE_MIN} caractères.`;
+    if (a !== $("#k2").value) return err.textContent = "Les deux nouveaux codes ne sont pas identiques.";
+    err.textContent = "Vérification…";
+    await CODE.ecriture;
+    try { await ouvrirAvecCode($("#k0").value, lireStockage(CLE_CHIFFRE)); } catch (e1) { return err.textContent = "Le code actuel est incorrect."; }
+    await nouvelleCle(a); enregistrer(); await CODE.ecriture;
+    f.remove(); notifier("Code d'accès changé.");
+  };
+  setTimeout(() => $("#k0").focus(), 50);
+}
+$("#btnVerrou").onclick = verrouiller;
+// Verrouillage automatique après 5 minutes en arrière-plan.
+let cacheDepuis = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) cacheDepuis = Date.now();
+  else if (CODE.cle && cacheDepuis && Date.now() - cacheDepuis > VERROU_APRES_MS) verrouiller();
+});
+
 /* =========================== Démarrage =========================== */
 try { const th = localStorage.getItem("gc.theme"); if (th) document.documentElement.dataset.theme = th; } catch (e) {}
-charger();
 try { const v = sessionStorage.getItem("gc.vue"); if (v && VUES.some(x => x[0] === v)) vueActive = v; } catch (e) {}
-recalculer(); rendreTout();
+demarrer();
 // Accès pour les essais automatiques
 window.GC = { importerFichiers, etat: () => S, impots: () => IMP, alertes: () => ALERTES, reinitialiser: () => { S = etatVide(); enregistrer(); rendreTout(); } };
 </script>
