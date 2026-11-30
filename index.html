@@ -287,7 +287,7 @@ body.verrouille .app { visibility: hidden; }
 </div>
 <div class="notif" id="notif" role="status"></div>
 <input type="file" id="fichiers" accept="application/pdf,.pdf" multiple hidden>
-<input type="file" id="restaurer" accept="application/json,.json" hidden>
+<input type="file" id="restaurer" accept=".json,application/json,text/plain" hidden>
 <script>
 "use strict";
 /* =====================================================================
@@ -1292,9 +1292,20 @@ function sauvegarder() {
   const json = JSON.stringify(S);
   const fe = feuille(`<div class="haut"><h3>Sauvegarder</h3><button class="fermer" data-fermer aria-label="Fermer">✕</button></div>
     <p>Le fichier contient toutes tes données <b>en clair</b> (non chiffrées) : garde-le en lieu sûr et supprime les copies inutiles. Il sert à les retrouver sur un autre appareil (« Restaurer »).</p>
-    <button class="btn prim large" id="sF">Télécharger le fichier .json</button><button class="btn large" id="sC">Copier dans le presse-papiers</button>
-    <p class="note" id="sMsg">Sur iPhone, le fichier va dans l'app Fichiers › Téléchargements.</p>`);
-  $("#sF").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([json], { type: "application/json" })); a.download = `gestion-de-compte-${aujourdhui()}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
+    <button class="btn prim large" id="sF">Enregistrer le fichier .json</button><button class="btn large" id="sC">Copier dans le presse-papiers</button>
+    <p class="note" id="sMsg">Dans le menu qui s'ouvre, choisis « Enregistrer dans Fichiers » (iPhone) ou l'emplacement voulu.</p>`);
+  const nom = `gestion-de-compte-${aujourdhui()}.json`;
+  $("#sF").onclick = async () => {
+    // Sur téléphone (surtout iPhone en mode app), le téléchargement direct est souvent bloqué : on passe par le menu de partage.
+    for (const type of ["application/json", "text/plain"]) {
+      const fichier = new File([json], nom, { type });
+      if (navigator.canShare && navigator.canShare({ files: [fichier] })) {
+        try { await navigator.share({ files: [fichier] }); $("#sMsg").textContent = "Fichier transmis. Vérifie qu'il est bien dans Fichiers."; }
+        catch (err) { if (err.name !== "AbortError") $("#sMsg").textContent = "Le partage a échoué : utilise « Copier dans le presse-papiers »."; }
+        return;
+      }
+    }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([json], { type: "application/json" })); a.download = nom; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
   $("#sC").onclick = async () => {
     try { await navigator.clipboard.writeText(json); $("#sMsg").textContent = `Copié (${nb(json.length / 1024, 0)} Ko). Colle-le dans une note sécurisée.`; }
     catch (err) { const t = document.createElement("textarea"); t.value = json; t.className = "dlg-txt"; t.readOnly = true; $("#sMsg").replaceWith(t); t.select(); }
